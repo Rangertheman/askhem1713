@@ -201,8 +201,21 @@ Hooks.once("ready", async function () {
   });
 
   if (typeof SimpleCalendar !== "undefined" && SimpleCalendar.Hooks?.DateTimeChange) {
+    let lastDayKey = null;
+
     Hooks.on(SimpleCalendar.Hooks.DateTimeChange, async (data) => {
       if (!game.user.isGM) return;
+
+      const d = data?.date;
+      if (!d || d.year === undefined || d.month === undefined || d.day === undefined) return;
+
+      const currentDayKey = `${d.year}-${d.month}-${d.day}`;
+      if (lastDayKey === null) {
+        lastDayKey = currentDayKey;
+        return;
+      }
+      if (currentDayKey === lastDayKey) return;
+      lastDayKey = currentDayKey;
 
       for (let actor of game.actors.filter(a => a.type === "player")) {
         let injuryUpdates = [];

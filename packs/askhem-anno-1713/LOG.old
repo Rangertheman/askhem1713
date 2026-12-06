@@ -1,8 +1,8 @@
-2026/10/27-20:19:37.481 896c Recovering log #486
-2026/10/27-20:19:37.482 896c Delete type=0 #486
-2026/10/27-20:19:37.483 896c Delete type=3 #484
-2026/10/27-20:21:52.768 1608 Level-0 table #491: started
-2026/10/27-20:21:52.769 1608 Level-0 table #491: 0 bytes OK
-2026/10/27-20:21:52.769 1608 Delete type=0 #489
-2026/10/27-20:21:52.769 1608 Manual compaction at level-0 from '!adventures!RAUmqiT1TqS3P8fR' @ 72057594037927935 : 1 .. '!adventures!RAUmqiT1TqS3P8fR' @ 0 : 0; will stop at (end)
-2026/10/27-20:21:52.769 1608 Manual compaction at level-1 from '!adventures!RAUmqiT1TqS3P8fR' @ 72057594037927935 : 1 .. '!adventures!RAUmqiT1TqS3P8fR' @ 0 : 0; will stop at (end)
+2026/12/06-21:13:09.765 bfac Recovering log #528
+2026/12/06-21:13:09.766 bfac Delete type=0 #528
+2026/12/06-21:13:09.766 bfac Delete type=3 #526
+2026/12/06-21:16:01.211 a598 Level-0 table #534: started
+2026/12/06-21:16:01.211 a598 Level-0 table #534: 0 bytes OK
+2026/12/06-21:16:01.211 a598 Delete type=0 #532
+2026/12/06-21:16:01.212 a598 Manual compaction at level-0 from '!adventures!RAUmqiT1TqS3P8fR' @ 72057594037927935 : 1 .. '!adventures!RAUmqiT1TqS3P8fR' @ 0 : 0; will stop at (end)
+2026/12/06-21:16:01.212 a598 Manual compaction at level-1 from '!adventures!RAUmqiT1TqS3P8fR' @ 72057594037927935 : 1 .. '!adventures!RAUmqiT1TqS3P8fR' @ 0 : 0; will stop at (end)
