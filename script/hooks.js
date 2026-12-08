@@ -303,6 +303,40 @@ Hooks.on("canvasReady", () => {
   canvas.hud.token = new AskhemTokenHUD();
 });
 
+Hooks.on("refreshToken", (token) => {
+  const actor = token.actor;
+  if (!actor || !token.effects) return;
+
+  const deadEffectId = CONFIG.specialStatusEffects?.DEFEATED || "dead";
+  const isDead =
+    actor.effects?.some(
+      (e) =>
+        e.statuses?.has?.(deadEffectId) ||
+        e.flags?.core?.statusId === deadEffectId ||
+        e.getFlag?.("core", "statusId") === deadEffectId
+    ) ||
+    ((actor.type === "npc" || actor.type === "monster") &&
+      (parseInt(actor.system?.attributes?.strength?.value, 10) || 0) <= 0);
+
+  const existing = token.effects.children?.find((c) => c?.name === "askhemDeadSkull");
+
+  if (isDead && !existing) {
+    const tex = PIXI.Texture.from("icons/svg/skull.svg");
+    const spr = new PIXI.Sprite(tex);
+    spr.name = "askhemDeadSkull";
+    const iconSize = Math.max(24, Math.min(40, Math.round((token.w || 48) * 0.45)));
+    spr.width = iconSize;
+    spr.height = iconSize;
+    spr.x = 4;
+    spr.y = 4;
+    token.effects.addChild(spr);
+    token.effects.visible = true;
+  } else if (!isDead && existing) {
+    token.effects.removeChild(existing);
+    existing.destroy?.();
+  }
+});
+
 Hooks.on("updateActor", (actor, changes, diff, userId) => {
   if (!game.scenes.current || !actor.isOwner || changes.name == undefined)
     return;

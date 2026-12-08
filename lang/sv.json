@@ -40,6 +40,8 @@
   "BIO.BUILDING": "Byggnadstyp",
   "BIO.LOCATION": "Läge",
   "BIO.RELATIONSHIP": "Relationer",
+  "COMBATANT.ToggleVis": "Växla synlighet",
+  "COMBATANT.ToggleDead": "Död",
   "CRITICAL_INJURY.ICON": "Bild",
   "CRITICAL_INJURY.TYPE": "Typ",
   "CRITICAL_INJURY.NAME": "Skada",

@@ -1,4 +1,4 @@
-import { push } from "./roll.js";
+import { push, handleApplyCombatDamage } from "./roll.js";
 
 export default class ChatMessageAskhem extends ChatMessage {
   prepareData() {
@@ -28,6 +28,17 @@ export default class ChatMessageAskhem extends ChatMessage {
       if (!buttons[i]._askhemListenerAdded) {
         buttons[i].addEventListener('click', _onPush);
         buttons[i]._askhemListenerAdded = true;
+      }
+    }
+
+    const applyButtons = container.querySelectorAll(".askhem-apply-damage-btn");
+    for (let i = 0; i < applyButtons.length; i++) {
+      if (!applyButtons[i]._askhemDamageListenerAdded) {
+        applyButtons[i].addEventListener("click", async (ev) => {
+          ev.preventDefault();
+          await handleApplyCombatDamage(ev.currentTarget);
+        });
+        applyButtons[i]._askhemDamageListenerAdded = true;
       }
     }
   }

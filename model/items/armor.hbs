@@ -19,6 +19,10 @@
           <b style="font-family: Berolina, serif; font-size: 1.0em; text-align: left;">skyddsvärde</b>
           <input class="light" name="system.protection" type="text" value="{{data.system.protection}}" style="background: #f9f8f6; border: 1px solid #846758; width: 100%; box-sizing: border-box;" />
         </div>
+        <div class="flex-row" style="align-items: center; gap: 8px; margin-top: 6px;">
+          <input type="checkbox" name="system.isShield" {{#if data.system.isShield}}checked{{/if}} />
+          <b style="font-family: Berolina, serif; font-size: 1.0em;">Sköld</b>
+        </div>
       </div>
     </div>
   </div>

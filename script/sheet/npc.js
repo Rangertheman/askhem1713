@@ -186,7 +186,7 @@ export class NpcCharacterSheet extends foundry.appv1.sheets.ActorSheet {
       { name: game.i18n.localize("ROLL.BONUS") || "Bonus", value: bonus, type: "skill" }
     ];
 
-    prepareRollNewDialog(this, testName, info, item.system.damage, null, null, null, null, null, null);
+    prepareRollNewDialog(this, testName, info, item.system.damage, null, null, null, null, null, skillKey, item, skillKey);
   }
 
   async onItemCreate(event) {

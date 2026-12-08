@@ -761,7 +761,7 @@ async _onRollSymptom(event) {
     
     const testName = game.i18n.localize(skill.label) + " (" + item.name + ")";
     
-    prepareRollNewDialog(this, testName, info, item.system.damage, null, null, null, null, skill.attribute);
+    prepareRollNewDialog(this, testName, info, item.system.damage, null, null, null, null, skill.attribute, skillKey);
   }
 
   async sendToChat(event) {

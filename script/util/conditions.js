@@ -114,6 +114,12 @@ export class conditions {
         },
       ],
       statuses: ["mental"],
+    },
+    {
+      id: "dead",
+      name: "EFFECT.StatusDead",
+      img: "icons/svg/skull.svg",
+      statuses: ["dead"]
     }
   ];
 

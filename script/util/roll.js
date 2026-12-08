@@ -321,6 +321,29 @@ export async function push(sheet, message = null) {
     rollMode: game.settings.get("core", "rollMode")
   });
 
+const attackMeta = sheet.lastCombatAttack;
+  if (roll.successCount > 0 && attackMeta?.defenderId && attackMeta.baseDamage > 0) {
+    const defenderToken =
+      game.user.targets?.first?.() ?? Array.from(game.user.targets || [])[0] ?? null;
+    const rawDamage = attackMeta.baseDamage + Math.max(0, roll.successCount - 1);
+    const combatHtml = buildApplyDamageButtonHtml({
+      attackerId: attackMeta.attackerId,
+      defenderId: attackMeta.defenderId,
+      defenderTokenId: defenderToken?.id ?? null,
+      defenderName: attackMeta.defenderName,
+      baseDamage: attackMeta.baseDamage,
+      attackSuccesses: roll.successCount,
+      rawDamage,
+      isRanged: attackMeta.isRanged,
+    });
+
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor, token }),
+      content: combatHtml,
+      user: game.user.id,
+    });
+  }
+
   if (message) {
     await message.delete();
   }
@@ -334,9 +357,9 @@ async function rollDice(sheet, numberOfDice, breakdown, item = null, skillKey = 
     numberOfDice = 1;
   }
 
-  let isNpc = actor.type === "npc";
+ let isPlayer = actor.type === "player";
   let isMagic = item && item.type === "magic";
-  let maxPushValue = (isNpc || isMagic) ? 0 : 1;
+  let maxPushValue = (isPlayer && !isMagic) ? 1 : 0;
 
   let dice = {
     term: "s",
@@ -373,6 +396,41 @@ async function rollDice(sheet, numberOfDice, breakdown, item = null, skillKey = 
 
   sheet.dices = r;
 
+ const defenderToken =
+    game.user.targets?.first?.() ?? Array.from(game.user.targets || [])[0] ?? null;
+  const defender = defenderToken?.actor ?? null;
+  const isRangedAttack = skillKey === "rangedCombat" || item?.system?.skill === "rangedCombat";
+  const baseDamage = Number(sheet.lastDamage) || 0;
+
+  sheet.lastCombatAttack = {
+    attackerId: actor.id,
+    defenderId: defender?.id ?? null,
+    defenderName: defender?.name ?? null,
+    baseDamage,
+    isRanged: Boolean(isRangedAttack),
+    testName: sheet.lastTestName,
+  };
+
+  if (r.successCount > 0 && defender && baseDamage > 0) {
+    const rawDamage = baseDamage + Math.max(0, r.successCount - 1);
+    const combatHtml = buildApplyDamageButtonHtml({
+      attackerId: actor.id,
+      defenderId: defender.id,
+      defenderTokenId: defenderToken?.id ?? null,
+      defenderName: defender.name,
+      baseDamage,
+      attackSuccesses: r.successCount,
+      rawDamage,
+      isRanged: Boolean(isRangedAttack),
+    });
+
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor, token }),
+      content: combatHtml,
+      user: game.user.id,
+    });
+  }
+
   if (skillKey === "learning" && r.successCount === 0 && actor) {
     let hasLearningTalent = actor.items.some(i => i.type === "talent" && i.name.trim().toLowerCase() === "lärd");
     if (hasLearningTalent) {
@@ -401,7 +459,7 @@ async function rollDice(sheet, numberOfDice, breakdown, item = null, skillKey = 
     }
   }
 
-  if (item && r.successCount > 0) {
+if (item && item.type !== "weapon" && r.successCount > 0) {
     let description = item.system.description || "";
 
     let content = `
@@ -604,5 +662,335 @@ export function registerGearSelectTooltip() {
     var optionSelected = $("option:selected", this);
     var tooltip = optionSelected.attr("data-tooltip") ?? "";
     $(this).attr("data-tooltip", tooltip);
+  });
+}
+export function buildApplyDamageButtonHtml({
+  attackerId,
+  defenderId,
+  defenderTokenId,
+  defenderName,
+  baseDamage,
+  attackSuccesses,
+  rawDamage,
+  isRanged,
+}) {
+  const attacker = attackerId ? game.actors?.get(attackerId) : null;
+  const tokenImg =
+    attacker?.prototypeToken?.texture?.src ||
+    attacker?.img ||
+    "systems/askhem1713/asset/unkown_roller.svg";
+  const ownerAttr = attacker?.id ? ` data-owner-id="${attacker.id}"` : "";
+
+  return `
+    <div class="card-holder">
+      <img src="${tokenImg}" width="45" height="45" class="roll-token" />
+      <div class="askhem chat-card"${ownerAttr}>
+        <div class="card-content borderimg">
+          <div class="dice-roll flexcol">
+            <div class="dice-flavor" style="text-transform: uppercase; text-align: left !important;">ANFALL – ${defenderName || "MÅL"}</div>
+            <div class="dice-result" style="text-align: left; padding: 5px 0; font-family: Lin, sans-serif; font-size: 1.1em; line-height: 1.4em;">
+              <div class="askhem-combat-action">
+                <button type="button" class="askhem-apply-damage-btn"
+                  data-attacker-id="${attackerId || ""}"
+                  data-defender-id="${defenderId || ""}"
+                  data-defender-token-id="${defenderTokenId || ""}"
+                  data-base-damage="${baseDamage}"
+                  data-attack-successes="${attackSuccesses}"
+                  data-is-ranged="${isRanged ? "1" : "0"}"
+                  style="width: 100%; padding: 4px 8px; cursor: pointer;">
+                  Applicera skada (${rawDamage}) på ${defenderName}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function buildCombatSummaryCardHtml(actor, title, bodyHtml) {
+  const tokenImg =
+    actor?.prototypeToken?.texture?.src ||
+    actor?.img ||
+    "systems/askhem1713/asset/unkown_roller.svg";
+  const ownerAttr = actor?.id ? ` data-owner-id="${actor.id}"` : "";
+
+  return `
+    <div class="card-holder">
+      <img src="${tokenImg}" width="45" height="45" class="roll-token" />
+      <div class="askhem chat-card"${ownerAttr}>
+        <div class="card-content borderimg">
+          <div class="dice-roll flexcol">
+            <div class="dice-flavor" style="text-transform: uppercase; text-align: left !important;">${title}</div>
+            <div class="dice-result" style="text-align: left; padding: 5px 0; font-family: Lin, sans-serif; font-size: 1.1em; line-height: 1.4em;">
+              ${bodyHtml}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function rollInlineYzurDice(actor, flavor, diceCount) {
+  const token = actor.prototypeToken?.texture?.src || actor.img;
+  const roll = YearZeroRoll.forge(
+    { term: "s", number: Math.max(1, diceCount) },
+    {
+      owner: actor.id,
+      token,
+      name: flavor,
+      maxPush: 0,
+      yzGame: "ask",
+    },
+    {
+      name: flavor,
+      token,
+      maxPush: 0,
+      yzGame: "ask",
+    }
+  );
+  await roll.evaluate();
+  await roll.toMessage({
+    speaker: ChatMessage.getSpeaker({ actor, token }),
+    flavor,
+  });
+  return roll;
+}
+
+async function markActorDefeated(actor) {
+  if (!actor) return;
+
+  const deadEffectId = CONFIG.specialStatusEffects?.DEFEATED || "dead";
+  const statusDef = Array.isArray(CONFIG.statusEffects)
+    ? CONFIG.statusEffects.find((e) => e.id === deadEffectId || e._id === deadEffectId)
+    : null;
+  const effectImg = statusDef?.img || "icons/svg/skull.svg";
+
+  // 1. Markera i aktiv strid
+  const combat = game.combat;
+  if (combat) {
+    const combatants = combat.combatants.filter(
+      (c) =>
+        c.actorId === actor.id ||
+        c.actor?.id === actor.id ||
+        c.token?.actor?.id === actor.id
+    );
+    for (const combatant of combatants) {
+      if (!combatant.defeated) {
+        await combatant.update({ defeated: true });
+      }
+    }
+  }
+
+  // 2. Samla målaktörer och canvas-tokens
+  const canvasTokens =
+    canvas?.tokens?.placeables?.filter(
+      (t) =>
+        t.actor?.id === actor.id ||
+        t.document?.actorId === actor.id ||
+        t.actor === actor
+    ) || [];
+
+  const targetActors = new Set([actor]);
+  for (const tok of canvasTokens) {
+    if (tok.actor) targetActors.add(tok.actor);
+  }
+
+  // 3. Lägg till döds-ActiveEffect om den saknas
+  for (const targetActor of targetActors) {
+    const hasDead = targetActor.effects?.some(
+      (e) =>
+        e.statuses?.has?.(deadEffectId) ||
+        e.flags?.core?.statusId === deadEffectId ||
+        e.getFlag?.("core", "statusId") === deadEffectId
+    );
+
+    if (!hasDead) {
+      await targetActor.createEmbeddedDocuments("ActiveEffect", [
+        {
+          name: statusDef?.name ? game.i18n.localize(statusDef.name) : "Död",
+          img: effectImg,
+          statuses: [deadEffectId],
+          flags: { core: { statusId: deadEffectId } },
+        },
+      ]);
+    }
+  }
+
+   if (ui.combat?.rendered) {
+    ui.combat.render();
+  }
+}
+
+export async function handleApplyCombatDamage(button) {
+  const defenderId = button.dataset.defenderId;
+  const defenderTokenId = button.dataset.defenderTokenId;
+  const attackerId = button.dataset.attackerId;
+  const baseDamage = parseInt(button.dataset.baseDamage, 10) || 0;
+  const attackSuccesses = parseInt(button.dataset.attackSuccesses, 10) || 0;
+  const isRanged = button.dataset.isRanged === "1";
+
+  const defenderToken = defenderTokenId ? canvas?.tokens?.get(defenderTokenId) : null;
+  const defender = defenderToken?.actor ?? game.actors.get(defenderId);
+  if (!defender) {
+    ui.notifications.warn("Kunde inte hitta försvararen.");
+    return;
+  }
+
+  button.disabled = true;
+  button.style.opacity = "0.6";
+
+  let remainingSuccesses = attackSuccesses;
+  let defenseSummary = "";
+
+  // 1. Steg för att parera eller undvika (om försvararen är en rollperson)
+  if (defender.type === "player") {
+    const hasMeleeWeapon = defender.items.some(
+      (i) => i.type === "weapon" && i.system?.skill === "closeCombat"
+    );
+    const hasShield = defender.items.some(
+      (i) => i.type === "armor" && Boolean(i.system?.isShield)
+    );
+    const canParry = !isRanged && (hasMeleeWeapon || hasShield);
+
+    const choice = await new Promise((resolve) => {
+      const buttons = {};
+      if (canParry) {
+        buttons.parry = {
+          label: "Parera (Närstrid)",
+          callback: () => resolve("parry"),
+        };
+      }
+      buttons.dodge = {
+        label: "Undvika (Rörlighet)",
+        callback: () => resolve("dodge"),
+      };
+      buttons.none = {
+        label: "Ingen reaktion",
+        callback: () => resolve("none"),
+      };
+
+      new Dialog(
+        {
+          title: `Försvar: ${defender.name}`,
+          content: `
+            <div class="heavy-border" style="padding: 12px; background: #fdfaf7; color: #412017; font-family: Lin, sans-serif;">
+              <p style="margin: 0 0 10px 0; font-size: 1.1em; line-height: 1.4;">
+                <b>${defender.name}</b> attackeras (${attackSuccesses} framgångar, grundskada ${baseDamage}).${
+                  isRanged ? "<br><em>Elvapen kan inte pareras, bara undvikas.</em>" : ""
+                }
+              </p>
+            </div>`,
+          buttons,
+          close: () => resolve("none"),
+        },
+        {
+          classes: ["dialog", "askhem", "askhem-defense-dialog"],
+          width: 460,
+          render: (html) => {
+            const dialogButtons = html.find(".dialog-buttons button");
+            dialogButtons.css({
+              background: "#412017",
+              color: "#e2c8b6",
+              border: "1px solid #846758",
+              borderRadius: "4px",
+              fontFamily: "Berolina, serif",
+              fontSize: "1.05em",
+              padding: "6px 10px",
+              minHeight: "36px",
+              lineHeight: "1.2",
+              whiteSpace: "nowrap",
+              flex: "1 1 auto",
+              boxShadow: "none",
+            });
+          },
+        }
+      ).render(true);
+    });
+
+    if (choice === "parry" || choice === "dodge") {
+      const isParry = choice === "parry";
+      const skillKey = isParry ? "closeCombat" : "agility";
+      const label = isParry ? "Parera (Närstrid)" : "Undvika (Rörlighet)";
+      const skill = defender.system.skill?.[skillKey];
+      const attr = skill ? defender.system.attribute?.[skill.attribute] : null;
+      const shieldBonus = isParry && hasShield ? 1 : 0;
+      const dicePool = (Number(attr?.value) || 0) + (Number(skill?.value) || 0) + shieldBonus;
+
+      const defenseRoll = await rollInlineYzurDice(defender, `${defender.name} – ${label}`, dicePool);
+      const removed = defenseRoll.successCount || 0;
+      remainingSuccesses = Math.max(0, attackSuccesses - removed);
+      const shieldText = shieldBonus > 0 ? " (inkl. +1T sköld)" : "";
+      defenseSummary = `<p><b>${defender.name}</b> slog <b>${label}</b>${shieldText} och tog bort <b>${removed}</b> av ${attackSuccesses} framgångar.</p>`;
+    }
+  }
+
+  // Om alla angriparens framgångar tagits bort gör anfallet 0 skada (även om vapnet har skadevärde)
+if (remainingSuccesses <= 0) {
+    const content = buildCombatSummaryCardHtml(
+      defender,
+      `FÖRSVAR – ${defender.name}`,
+      `${defenseSummary}<p style="margin: 4px 0 0 0;">Anfallet avvärjdes helt och gör <b>0 skada</b>.</p>`
+    );
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor: defender }),
+      content,
+      user: game.user.id,
+    });
+    return;
+  }
+
+  // 2. Beräkna skada efter kvarvarande framgångar
+  let finalDamage = baseDamage + Math.max(0, remainingSuccesses - 1);
+  let armorSummary = "";
+
+  // 3. Automatiskt rustningsslag (sköldar ger inget passivt skydd)
+  const armor = defender.items.find((i) => i.type === "armor" && !i.system?.isShield);
+  const protectionDice = parseInt(armor?.system?.protection, 10) || 0;
+
+  if (armor && protectionDice > 0 && finalDamage > 0) {
+    const armorRoll = await rollInlineYzurDice(
+      defender,
+      `${defender.name} – Rustning (${armor.name})`,
+      protectionDice
+    );
+    const absorbed = Math.min(finalDamage, armorRoll.successCount || 0);
+    finalDamage = Math.max(0, finalDamage - absorbed);
+    armorSummary = `<p><b>${armor.name}</b> minskade skadan med <b>${absorbed}</b>.</p>`;
+  }
+
+  let deathSummary = "";
+
+  // 4. Applicera slutlig skada på försvararen
+  if (finalDamage > 0) {
+    if (defender.type === "player") {
+      const currentDmg = parseInt(defender.system.damageValue, 10) || 0;
+      await defender.update({ "system.damageValue": currentDmg + finalDamage });
+} else {
+      const currentStr = parseInt(defender.system.attributes?.strength?.value, 10) || 0;
+      const newStr = Math.max(0, currentStr - finalDamage);
+      await defender.update({
+        "system.attributes.strength.value": newStr,
+      });
+      if (defender.sheet?.rendered) {
+        defender.sheet.render(false);
+      }
+      if (newStr <= 0) {
+        await markActorDefeated(defender);
+        deathSummary = `<p><b>${defender.name}</b> har gått ner på 0 i Styrka och dör!</p>`;
+      }
+    }
+  }
+
+const content = buildCombatSummaryCardHtml(
+    defender,
+    `SKADA – ${defender.name}`,
+    `${defenseSummary}${armorSummary}<p style="margin: 4px 0 0 0;"><b>${defender.name}</b> tar <b>${finalDamage}</b> i skada.</p>${deathSummary}`
+  );
+
+  await ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({ actor: defender }),
+    content,
+    user: game.user.id,
   });
 }
