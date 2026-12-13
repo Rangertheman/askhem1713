@@ -396,11 +396,12 @@ async function rollDice(sheet, numberOfDice, breakdown, item = null, skillKey = 
 
   sheet.dices = r;
 
- const defenderToken =
+  const defenderToken =
     game.user.targets?.first?.() ?? Array.from(game.user.targets || [])[0] ?? null;
   const defender = defenderToken?.actor ?? null;
   const isRangedAttack = skillKey === "rangedCombat" || item?.system?.skill === "rangedCombat";
   const baseDamage = Number(sheet.lastDamage) || 0;
+
 
   sheet.lastCombatAttack = {
     attackerId: actor.id,
@@ -689,7 +690,7 @@ export function buildApplyDamageButtonHtml({
           <div class="dice-roll flexcol">
             <div class="dice-flavor" style="text-transform: uppercase; text-align: left !important;">ANFALL – ${defenderName || "MÅL"}</div>
             <div class="dice-result" style="text-align: left; padding: 5px 0; font-family: Lin, sans-serif; font-size: 1.1em; line-height: 1.4em;">
-              <div class="askhem-combat-action">
+              <div class="askhem-combat-action" style="margin-top: 6px;">
                 <button type="button" class="askhem-apply-damage-btn"
                   data-attacker-id="${attackerId || ""}"
                   data-defender-id="${defenderId || ""}"
@@ -697,7 +698,9 @@ export function buildApplyDamageButtonHtml({
                   data-base-damage="${baseDamage}"
                   data-attack-successes="${attackSuccesses}"
                   data-is-ranged="${isRanged ? "1" : "0"}"
-                  style="width: 100%; padding: 4px 8px; cursor: pointer;">
+                  style="display: block; width: 100%; max-width: 100%; padding: 6px 15px; height: auto; min-height: 30px; cursor: pointer; background-color: rgb(243, 239, 230) !important; color: rgb(65, 32, 23) !important; border: 1px solid rgb(132, 103, 88) !important; border-radius: 6px; font-family: 'Baskerfille', serif !important; font-size: 14px !important; font-weight: 400 !important; letter-spacing: normal; line-height: normal; text-align: center; white-space: normal; word-break: break-word; box-sizing: border-box; box-shadow: none;"
+                  onmouseover="this.style.backgroundColor='rgb(233, 227, 214)';"
+                  onmouseout="this.style.backgroundColor='rgb(243, 239, 230)';">
                   Applicera skada (${rawDamage}) på ${defenderName}
                 </button>
               </div>
@@ -822,14 +825,14 @@ async function markActorDefeated(actor) {
   }
 }
 
-export async function handleApplyCombatDamage(button) {
-  const defenderId = button.dataset.defenderId;
-  const defenderTokenId = button.dataset.defenderTokenId;
-  const attackerId = button.dataset.attackerId;
-  const baseDamage = parseInt(button.dataset.baseDamage, 10) || 0;
-  const attackSuccesses = parseInt(button.dataset.attackSuccesses, 10) || 0;
-  const isRanged = button.dataset.isRanged === "1";
-
+export async function executeCombatDamageAsGm({
+  defenderId,
+  defenderTokenId,
+  attackerId,
+  baseDamage,
+  attackSuccesses,
+  isRanged,
+}) {
   const defenderToken = defenderTokenId ? canvas?.tokens?.get(defenderTokenId) : null;
   const defender = defenderToken?.actor ?? game.actors.get(defenderId);
   if (!defender) {
@@ -837,10 +840,9 @@ export async function handleApplyCombatDamage(button) {
     return;
   }
 
-  button.disabled = true;
-  button.style.opacity = "0.6";
-
-  let remainingSuccesses = attackSuccesses;
+  let remainingSuccesses = parseInt(attackSuccesses, 10) || 0;
+  const parsedBaseDamage = parseInt(baseDamage, 10) || 0;
+  const ranged = Boolean(isRanged);
   let defenseSummary = "";
 
   // 1. Steg för att parera eller undvika (om försvararen är en rollperson)
@@ -851,7 +853,7 @@ export async function handleApplyCombatDamage(button) {
     const hasShield = defender.items.some(
       (i) => i.type === "armor" && Boolean(i.system?.isShield)
     );
-    const canParry = !isRanged && (hasMeleeWeapon || hasShield);
+    const canParry = !ranged && (hasMeleeWeapon || hasShield);
 
     const choice = await new Promise((resolve) => {
       const buttons = {};
@@ -876,8 +878,8 @@ export async function handleApplyCombatDamage(button) {
           content: `
             <div class="heavy-border" style="padding: 12px; background: #fdfaf7; color: #412017; font-family: Lin, sans-serif;">
               <p style="margin: 0 0 10px 0; font-size: 1.1em; line-height: 1.4;">
-                <b>${defender.name}</b> attackeras (${attackSuccesses} framgångar, grundskada ${baseDamage}).${
-                  isRanged ? "<br><em>Elvapen kan inte pareras, bara undvikas.</em>" : ""
+                <b>${defender.name}</b> attackeras (${remainingSuccesses} framgångar, grundskada ${parsedBaseDamage}).${
+                  ranged ? "<br><em>Elvapen kan inte pareras, bara undvikas.</em>" : ""
                 }
               </p>
             </div>`,
@@ -919,14 +921,14 @@ export async function handleApplyCombatDamage(button) {
 
       const defenseRoll = await rollInlineYzurDice(defender, `${defender.name} – ${label}`, dicePool);
       const removed = defenseRoll.successCount || 0;
-      remainingSuccesses = Math.max(0, attackSuccesses - removed);
+      remainingSuccesses = Math.max(0, remainingSuccesses - removed);
       const shieldText = shieldBonus > 0 ? " (inkl. +1T sköld)" : "";
       defenseSummary = `<p><b>${defender.name}</b> slog <b>${label}</b>${shieldText} och tog bort <b>${removed}</b> av ${attackSuccesses} framgångar.</p>`;
     }
   }
 
   // Om alla angriparens framgångar tagits bort gör anfallet 0 skada (även om vapnet har skadevärde)
-if (remainingSuccesses <= 0) {
+  if (remainingSuccesses <= 0) {
     const content = buildCombatSummaryCardHtml(
       defender,
       `FÖRSVAR – ${defender.name}`,
@@ -941,7 +943,7 @@ if (remainingSuccesses <= 0) {
   }
 
   // 2. Beräkna skada efter kvarvarande framgångar
-  let finalDamage = baseDamage + Math.max(0, remainingSuccesses - 1);
+  let finalDamage = parsedBaseDamage + Math.max(0, remainingSuccesses - 1);
   let armorSummary = "";
 
   // 3. Automatiskt rustningsslag (sköldar ger inget passivt skydd)
@@ -966,7 +968,7 @@ if (remainingSuccesses <= 0) {
     if (defender.type === "player") {
       const currentDmg = parseInt(defender.system.damageValue, 10) || 0;
       await defender.update({ "system.damageValue": currentDmg + finalDamage });
-} else {
+    } else {
       const currentStr = parseInt(defender.system.attributes?.strength?.value, 10) || 0;
       const newStr = Math.max(0, currentStr - finalDamage);
       await defender.update({
@@ -982,7 +984,7 @@ if (remainingSuccesses <= 0) {
     }
   }
 
-const content = buildCombatSummaryCardHtml(
+  const content = buildCombatSummaryCardHtml(
     defender,
     `SKADA – ${defender.name}`,
     `${defenseSummary}${armorSummary}<p style="margin: 4px 0 0 0;"><b>${defender.name}</b> tar <b>${finalDamage}</b> i skada.</p>${deathSummary}`
@@ -993,4 +995,52 @@ const content = buildCombatSummaryCardHtml(
     content,
     user: game.user.id,
   });
+}
+
+async function applyCombatDamageWithGmPrivilege(payload) {
+  const defenderToken = payload.defenderTokenId
+    ? canvas?.tokens?.get(payload.defenderTokenId)
+    : null;
+  const defender = defenderToken?.actor ?? game.actors.get(payload.defenderId);
+  if (!defender) {
+    ui.notifications.warn("Kunde inte hitta försvararen.");
+    return false;
+  }
+
+  if (game.user.isGM || defender.isOwner) {
+    await executeCombatDamageAsGm(payload);
+    return true;
+  }
+
+  const hasActiveGm = game.users.some((u) => u.isGM && u.active);
+  if (!hasActiveGm) {
+    ui.notifications.warn("Ingen spelledare är inloggad för att applicera skadan på målet.");
+    return false;
+  }
+
+  game.socket.emit("system.askhem1713", {
+    type: "applyCombatDamage",
+    payload,
+  });
+  return true;
+}
+
+export async function handleApplyCombatDamage(button) {
+  const payload = {
+    defenderId: button.dataset.defenderId,
+    defenderTokenId: button.dataset.defenderTokenId,
+    attackerId: button.dataset.attackerId,
+    baseDamage: parseInt(button.dataset.baseDamage, 10) || 0,
+    attackSuccesses: parseInt(button.dataset.attackSuccesses, 10) || 0,
+    isRanged: button.dataset.isRanged === "1",
+  };
+
+  button.disabled = true;
+  button.style.opacity = "0.6";
+
+  const handled = await applyCombatDamageWithGmPrivilege(payload);
+  if (!handled) {
+    button.disabled = false;
+    button.style.opacity = "1";
+  }
 }

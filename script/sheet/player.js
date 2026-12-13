@@ -11,7 +11,7 @@ export class PlayerCharacterSheet extends foundry.appv1.sheets.ActorSheet {
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
       classes: ["askhem", "sheet", "actor"],
-      width: 750,
+      width: 840,
       height: "auto",
       resizable: true,
       tabs: [
@@ -168,13 +168,63 @@ export class PlayerCharacterSheet extends foundry.appv1.sheets.ActorSheet {
             if (event) event.preventDefault();
             dialogInstance.close();
 
-            let updatePayload = { "system.experience": currentExp };
+                    let updatePayload = { "system.experience": currentExp };
+            const advancementLines = [];
+
             for (let [key, val] of Object.entries(skillValues)) {
               updatePayload[`system.skill.${key}.value`] = val.value;
+              const oldVal = parseInt(originalSkills[key], 10) || 0;
+              const newVal = parseInt(val.value, 10) || 0;
+              if (newVal > oldVal) {
+                const skillName = game.i18n.localize(val.label);
+                advancementLines.push(
+                  `<div><b>${this.actor.name}</b> har höjt <b>${skillName}</b> från <b>${oldVal}</b> till <b>${newVal}</b>.</div>`
+                );
+              }
             }
+
             await this.actor.update(updatePayload);
+
             if (newTalents.length > 0) {
               await this.actor.createEmbeddedDocuments("Item", newTalents);
+              for (const talent of newTalents) {
+                advancementLines.push(
+                  `<div><b>${this.actor.name}</b> har skaffat talangen <b>${talent.name}</b>.</div>`
+                );
+              }
+            }
+
+            if (advancementLines.length > 0) {
+              const tokenImg =
+                this.actor.prototypeToken?.texture?.src ||
+                this.actor.img ||
+                "systems/askhem1713/asset/info.png";
+
+              const separator = advancementLines.length > 1 ? `<div style="height: 8px;"></div>` : "";
+
+              const content = `
+                <div class="card-holder">
+                  <img src="${tokenImg}" width="45" height="45" class="roll-token" />
+                  <div class="askhem chat-card" data-owner-id="${this.actor.id}">
+                    <div class="card-content borderimg">
+                      <div class="dice-roll flexcol">
+                        <div class="dice-flavor" style="text-transform: uppercase; text-align: left !important;">FÖRBÄTTRING</div>
+                        <div class="askhem-roll-divider"></div>
+                        <div class="chat-item-info column" style="text-align: left; font-family: Lin, sans-serif; font-size: 1.1em; line-height: 1.4em;">
+                          ${advancementLines.join(separator)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>`;
+
+
+              await ChatMessage.create({
+                speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+                user: game.user.id,
+                rollMode: game.settings.get("core", "rollMode"),
+                content,
+              });
             }
           }
         }

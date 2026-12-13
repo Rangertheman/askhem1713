@@ -197,6 +197,15 @@ Hooks.once("ready", async function () {
           }
         }).render(true);
       }
+    } else if (data.type === "applyCombatDamage") {
+      if (!game.user.isGM) return;
+      const activeGms = game.users
+        .filter((u) => u.isGM && u.active)
+        .sort((a, b) => a.id.localeCompare(b.id));
+      if (activeGms[0]?.id !== game.user.id) return;
+
+      const { executeCombatDamageAsGm } = await import("./util/roll.js");
+      await executeCombatDamageAsGm(data.payload || {});
     }
   });
 
