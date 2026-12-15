@@ -412,7 +412,7 @@ async function rollDice(sheet, numberOfDice, breakdown, item = null, skillKey = 
     testName: sheet.lastTestName,
   };
 
-  if (r.successCount > 0 && defender && baseDamage > 0) {
+   if (r.successCount > 0 && defender && baseDamage > 0) {
     const rawDamage = baseDamage + Math.max(0, r.successCount - 1);
     const combatHtml = buildApplyDamageButtonHtml({
       attackerId: actor.id,
@@ -430,6 +430,10 @@ async function rollDice(sheet, numberOfDice, breakdown, item = null, skillKey = 
       content: combatHtml,
       user: game.user.id,
     });
+  } else if (r.successCount > 0 && !defender && baseDamage > 0) {
+    ui.notifications.info(
+      "Ingen target markerad – markera målet (T) för att få fram knappen Applicera skada."
+    );
   }
 
   if (skillKey === "learning" && r.successCount === 0 && actor) {
@@ -825,6 +829,228 @@ async function markActorDefeated(actor) {
   }
 }
 
+export async function evaluateCriticalInjuryOnDamage(actor, previousDamage, newDamage) {
+  if (!actor || actor.type !== "player") return "";
+
+  const prevDmg = parseInt(previousDamage, 10) || 0;
+  const currDmg = parseInt(newDamage, 10) || 0;
+
+  const baseStrength = parseInt(
+    actor.system.attribute?.strength?.value ??
+      actor.system.attributes?.strength?.value,
+    10
+  ) || 1;
+
+  let seglivadCount = 0;
+  actor.items.forEach((item) => {
+    if (
+      item.type === "talent" &&
+      item.name &&
+      item.name.trim().toLowerCase() === "seglivad"
+    ) {
+      seglivadCount++;
+    }
+  });
+  if (seglivadCount > 3) seglivadCount = 3;
+
+  const maxStrength = baseStrength + seglivadCount;
+
+  // Trigga bara när gränsen passeras eller nås vid denna skadehändelse
+  if (prevDmg >= maxStrength || currDmg < maxStrength) return "";
+
+  const table = game.tables.getName("Kritisk skada");
+  if (!table) {
+    ui.notifications.warn("Ingen tabell med namnet 'Kritisk skada' hittades.");
+    return "";
+  }
+
+  const draw = await table.draw({ displayChat: true });
+  if (!draw || !draw.results || draw.results.length === 0) return "";
+
+  const result = draw.results[0];
+  let referencedDoc = null;
+  if (result.documentId) {
+    referencedDoc =
+      (await fromUuid(result.documentId)) || game.items.get(result.documentId);
+  }
+  if (!referencedDoc && result.text) {
+    referencedDoc = game.items.getName(result.text);
+  }
+
+  if (!referencedDoc) {
+    ui.notifications.warn(
+      "Det dragna tabellresultatet kunde inte hittas som ett föremål."
+    );
+    return "";
+  }
+
+  const injuryData = referencedDoc.toObject();
+  injuryData.system = injuryData.system || {};
+
+  for (const field of ["timeLimit", "fatal"]) {
+    const rawValue = injuryData.system[field];
+    if (rawValue && typeof rawValue === "string") {
+      const matchDice = rawValue.trim().match(/(\d+[t|d]\d*)/i);
+      if (matchDice) {
+        let formula = matchDice[1].replace(/t/gi, "d");
+        if (/^\d+d$/i.test(formula)) {
+          formula += "6";
+        }
+        try {
+          const diceRoll = new Roll(formula);
+          await diceRoll.evaluate();
+
+          let updatedValue = rawValue.replace(matchDice[1], diceRoll.total);
+          if (field === "timeLimit" && diceRoll.total === 1) {
+            updatedValue = updatedValue.replace(/dagar/gi, "dag");
+          }
+
+          injuryData.system[field] = updatedValue;
+        } catch (err) {
+          console.error("Kunde inte utvärdera tärningsformel:", formula, err);
+        }
+      }
+    }
+  }
+
+  await actor.createEmbeddedDocuments("Item", [injuryData]);
+
+  return `<p><b>${actor.name}</b> har blivit bruten och ådrog sig kritisk skada: <b>${injuryData.name}</b>!</p>`;
+}
+
+const pendingDefenseResolvers = new Map();
+
+export function resolveDefenseChoice(requestId, choice) {
+  const resolver = pendingDefenseResolvers.get(requestId);
+  if (resolver) {
+    pendingDefenseResolvers.delete(requestId);
+    resolver(choice || "none");
+  }
+}
+
+export async function openDefenseReactionDialog({
+  defender,
+  remainingSuccesses,
+  baseDamage,
+  isRanged,
+  canParry,
+}) {
+  return new Promise((resolve) => {
+    const buttons = {};
+    if (canParry) {
+      buttons.parry = {
+        label: "Parera (Närstrid)",
+        callback: () => resolve("parry"),
+      };
+    }
+    buttons.dodge = {
+      label: "Undvika (Rörlighet)",
+      callback: () => resolve("dodge"),
+    };
+    buttons.none = {
+      label: "Ingen reaktion",
+      callback: () => resolve("none"),
+    };
+
+    new Dialog(
+      {
+        title: `Försvar: ${defender.name}`,
+        content: `
+          <div class="heavy-border" style="padding: 12px; background: #fdfaf7; color: #412017; font-family: Lin, sans-serif;">
+            <p style="margin: 0 0 10px 0; font-size: 1.1em; line-height: 1.4;">
+              <b>${defender.name}</b> attackeras (${remainingSuccesses} framgångar, grundskada ${baseDamage}).${
+                isRanged ? "<br><em>Eldvapen kan inte pareras, bara undvikas.</em>" : ""
+              }
+            </p>
+          </div>`,
+        buttons,
+        close: () => resolve("none"),
+      },
+      {
+        classes: ["dialog", "askhem", "askhem-defense-dialog"],
+        width: 460,
+        render: (html) => {
+          const dialogButtons = html.find(".dialog-buttons button");
+          dialogButtons.css({
+            background: "#412017",
+            color: "#e2c8b6",
+            border: "1px solid #846758",
+            borderRadius: "4px",
+            fontFamily: "Berolina, serif",
+            fontSize: "1.05em",
+            padding: "6px 10px",
+            minHeight: "36px",
+            lineHeight: "1.2",
+            whiteSpace: "nowrap",
+            flex: "1 1 auto",
+            boxShadow: "none",
+          });
+        },
+      }
+    ).render(true);
+  });
+}
+
+async function promptPlayerForDefense({
+  defender,
+  defenderTokenId,
+  remainingSuccesses,
+  baseDamage,
+  isRanged,
+  canParry,
+}) {
+  const owningPlayer = game.users.find(
+    (u) => !u.isGM && u.active && defender.testUserPermission(u, "OWNER")
+  );
+
+  if (!owningPlayer) {
+    return openDefenseReactionDialog({
+      defender,
+      remainingSuccesses,
+      baseDamage,
+      isRanged,
+      canParry,
+    });
+  }
+
+  const requestId = foundry.utils.randomID();
+
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingDefenseResolvers.delete(requestId);
+      resolve("none");
+    }, 60000);
+
+    pendingDefenseResolvers.set(requestId, (choice) => {
+      clearTimeout(timer);
+      resolve(choice);
+    });
+
+    game.socket.emit("system.askhem1713", {
+      type: "requestDefenseChoice",
+      requestId,
+      targetUserId: owningPlayer.id,
+      defenderId: defender.id,
+      defenderTokenId: defenderTokenId || "",
+      remainingSuccesses,
+      baseDamage,
+      isRanged,
+      canParry,
+    });
+  });
+}
+
+export function markDamageButtonApplied(button) {
+  if (!button) return;
+  if (!button.dataset.originalLabel) {
+    button.dataset.originalLabel = button.textContent.trim();
+  }
+  button.disabled = true;
+  button.style.opacity = "0.55";
+  button.style.cursor = "default";
+  button.textContent = "Skada applicerad";
+}
+
 export async function executeCombatDamageAsGm({
   defenderId,
   defenderTokenId,
@@ -834,14 +1060,26 @@ export async function executeCombatDamageAsGm({
   isRanged,
 }) {
   const defenderToken = defenderTokenId ? canvas?.tokens?.get(defenderTokenId) : null;
+  if (defenderToken && defenderId && defenderToken.actor && defenderToken.actor.id !== defenderId) {
+    ui.notifications.warn("Mål-token matchar inte angiven försvarare.");
+    return;
+  }
+
   const defender = defenderToken?.actor ?? game.actors.get(defenderId);
   if (!defender) {
     ui.notifications.warn("Kunde inte hitta försvararen.");
     return;
   }
 
-  let remainingSuccesses = parseInt(attackSuccesses, 10) || 0;
-  const parsedBaseDamage = parseInt(baseDamage, 10) || 0;
+  const rawSuccesses = Number.isFinite(Number(attackSuccesses))
+    ? Math.trunc(Number(attackSuccesses))
+    : 0;
+  const rawBaseDamage = Number.isFinite(Number(baseDamage))
+    ? Math.trunc(Number(baseDamage))
+    : 0;
+
+  let remainingSuccesses = Math.max(0, Math.min(rawSuccesses, 99));
+  const parsedBaseDamage = Math.max(0, Math.min(rawBaseDamage, 99));
   const ranged = Boolean(isRanged);
   let defenseSummary = "";
 
@@ -855,59 +1093,13 @@ export async function executeCombatDamageAsGm({
     );
     const canParry = !ranged && (hasMeleeWeapon || hasShield);
 
-    const choice = await new Promise((resolve) => {
-      const buttons = {};
-      if (canParry) {
-        buttons.parry = {
-          label: "Parera (Närstrid)",
-          callback: () => resolve("parry"),
-        };
-      }
-      buttons.dodge = {
-        label: "Undvika (Rörlighet)",
-        callback: () => resolve("dodge"),
-      };
-      buttons.none = {
-        label: "Ingen reaktion",
-        callback: () => resolve("none"),
-      };
-
-      new Dialog(
-        {
-          title: `Försvar: ${defender.name}`,
-          content: `
-            <div class="heavy-border" style="padding: 12px; background: #fdfaf7; color: #412017; font-family: Lin, sans-serif;">
-              <p style="margin: 0 0 10px 0; font-size: 1.1em; line-height: 1.4;">
-                <b>${defender.name}</b> attackeras (${remainingSuccesses} framgångar, grundskada ${parsedBaseDamage}).${
-                  ranged ? "<br><em>Elvapen kan inte pareras, bara undvikas.</em>" : ""
-                }
-              </p>
-            </div>`,
-          buttons,
-          close: () => resolve("none"),
-        },
-        {
-          classes: ["dialog", "askhem", "askhem-defense-dialog"],
-          width: 460,
-          render: (html) => {
-            const dialogButtons = html.find(".dialog-buttons button");
-            dialogButtons.css({
-              background: "#412017",
-              color: "#e2c8b6",
-              border: "1px solid #846758",
-              borderRadius: "4px",
-              fontFamily: "Berolina, serif",
-              fontSize: "1.05em",
-              padding: "6px 10px",
-              minHeight: "36px",
-              lineHeight: "1.2",
-              whiteSpace: "nowrap",
-              flex: "1 1 auto",
-              boxShadow: "none",
-            });
-          },
-        }
-      ).render(true);
+    const choice = await promptPlayerForDefense({
+      defender,
+      defenderTokenId,
+      remainingSuccesses,
+      baseDamage: parsedBaseDamage,
+      isRanged: ranged,
+      canParry,
     });
 
     if (choice === "parry" || choice === "dodge") {
@@ -961,14 +1153,21 @@ export async function executeCombatDamageAsGm({
     armorSummary = `<p><b>${armor.name}</b> minskade skadan med <b>${absorbed}</b>.</p>`;
   }
 
-  let deathSummary = "";
+   let deathSummary = "";
 
   // 4. Applicera slutlig skada på försvararen
   if (finalDamage > 0) {
     if (defender.type === "player") {
       const currentDmg = parseInt(defender.system.damageValue, 10) || 0;
-      await defender.update({ "system.damageValue": currentDmg + finalDamage });
+      const newDmg = currentDmg + finalDamage;
+      await defender.update({ "system.damageValue": newDmg });
+      deathSummary = await evaluateCriticalInjuryOnDamage(
+        defender,
+        currentDmg,
+        newDmg
+      );
     } else {
+
       const currentStr = parseInt(defender.system.attributes?.strength?.value, 10) || 0;
       const newStr = Math.max(0, currentStr - finalDamage);
       await defender.update({
@@ -983,6 +1182,8 @@ export async function executeCombatDamageAsGm({
       }
     }
   }
+
+  
 
   const content = buildCombatSummaryCardHtml(
     defender,
@@ -1026,6 +1227,15 @@ async function applyCombatDamageWithGmPrivilege(payload) {
 }
 
 export async function handleApplyCombatDamage(button) {
+  const messageEl = button.closest("[data-message-id]");
+  const messageId = messageEl?.dataset?.messageId;
+  const message = messageId ? game.messages.get(messageId) : null;
+
+  if (message?.getFlag("askhem1713", "damageApplied")) {
+    markDamageButtonApplied(button);
+    return;
+  }
+
   const payload = {
     defenderId: button.dataset.defenderId,
     defenderTokenId: button.dataset.defenderTokenId,
@@ -1035,12 +1245,26 @@ export async function handleApplyCombatDamage(button) {
     isRanged: button.dataset.isRanged === "1",
   };
 
-  button.disabled = true;
-  button.style.opacity = "0.6";
+  markDamageButtonApplied(button);
+
+  if (message && (game.user.isGM || message.isAuthor)) {
+    await message.setFlag("askhem1713", "damageApplied", true);
+  } else if (message) {
+    game.socket.emit("system.askhem1713", {
+      type: "markDamageButtonApplied",
+      messageId: message.id,
+    });
+  }
 
   const handled = await applyCombatDamageWithGmPrivilege(payload);
   if (!handled) {
+    if (message && (game.user.isGM || message.isAuthor)) {
+      await message.unsetFlag("askhem1713", "damageApplied");
+    }
     button.disabled = false;
     button.style.opacity = "1";
+    button.style.cursor = "pointer";
+    button.textContent = button.dataset.originalLabel || button.textContent;
   }
 }
+

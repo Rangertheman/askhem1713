@@ -59,9 +59,7 @@ export default class ChatMessageAskhem extends ChatMessage {
     }
   }
 
-  _shimFlags() {
-    console.log("Shimming flags");
-  }
+  _shimFlags() { }
 }
 
 export async function buildChatCard(type, data) {
@@ -426,37 +424,20 @@ export async function buildChatCard(type, data) {
 
 async function _onPush(event) {
   event.preventDefault();
-  console.log("Askhem | _onPush klickades!", event);
 
   let chatCard = event.currentTarget.closest(".chat-message") || event.currentTarget.closest(".message");
-  if (!chatCard) {
-    console.log("Askhem | Hittade inget .chat-message eller .message element.");
-    return;
-  }
-  
+  if (!chatCard) return;
+
   let messageId = chatCard.dataset.messageId || chatCard.getAttribute("data-message-id");
-  if (!messageId) {
-    console.log("Askhem | Hittade inget meddelande-ID på elementet.");
-    return;
-  }
+  if (!messageId) return;
 
   let message = game.messages.get(messageId);
-  if (!message) {
-    console.log("Askhem | Hittade inget meddelande med ID:", messageId);
-    return;
-  }
+  if (!message) return;
 
   let actor = ChatMessage.getSpeakerActor(message.speaker);
-  if (!actor) {
-    console.log("Askhem | Kunde inte hitta aktör från meddelandets speaker.");
-    return;
-  }
+  if (!actor) return;
 
-  if (!actor.sheet || !actor.sheet.dices) {
-    console.log("Askhem | Aktörens sheet eller sheet.dices saknas.", actor);
-    return;
-  }
+  if (!actor.sheet || !actor.sheet.dices) return;
 
-  console.log("Askhem | Anropar push med sheet för aktör:", actor.name);
   await push(actor.sheet, message);
 }

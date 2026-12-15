@@ -229,11 +229,26 @@ export class PlayerCharacterSheet extends foundry.appv1.sheets.ActorSheet {
           }
         }
       },
-      render: (html) => {
-        for (let key of Object.keys(skillValues)) {
-          const currentLevel = skillValues[key].value;
-          html.find(`.skill[data-key="${key}"]`).find(`#cost-${key}`).text((currentLevel + 1) * 3);
-        }
+            render: (html) => {
+        const updateAdvancementUiState = () => {
+          html.find("#advancement-exp").text(currentExp);
+
+          for (let key of Object.keys(skillValues)) {
+            const currentLevel = skillValues[key].value;
+            const cost = (currentLevel + 1) * 3;
+            const row = html.find(`.skill[data-key="${key}"]`);
+            row.find(`#val-skill-${key}`).text(currentLevel);
+            row.find(`#cost-${key}`).text(cost);
+
+            const canAfford = currentExp >= cost;
+            row.find(".adv-skill-btn").prop("disabled", !canAfford).css({
+              opacity: canAfford ? "1" : "0.4",
+              cursor: canAfford ? "pointer" : "not-allowed",
+            });
+          }
+        };
+
+        updateAdvancementUiState();
 
         html.find(".adv-skill-btn").click((ev) => {
           const key = $(ev.currentTarget).data("key");
@@ -243,14 +258,12 @@ export class PlayerCharacterSheet extends foundry.appv1.sheets.ActorSheet {
           if (currentExp >= cost) {
             currentExp -= cost;
             skillValues[key].value++;
-            
-            html.find(`#advancement-exp`).text(currentExp);
-            html.find(`#val-skill-${key}`).text(skillValues[key].value);
-            html.find(`.skill[data-key="${key}"]`).find(`#cost-${key}`).text((skillValues[key].value + 1) * 3);
-            
+
             if (skillValues[key].value > originalSkills[key]) {
               html.find(`.skill[data-key="${key}"]`).find(".adv-skill-undo").show();
             }
+
+            updateAdvancementUiState();
           }
         });
 
@@ -263,13 +276,11 @@ export class PlayerCharacterSheet extends foundry.appv1.sheets.ActorSheet {
             currentExp += refundedCost;
             skillValues[key].value--;
 
-            html.find(`#advancement-exp`).text(currentExp);
-            html.find(`#val-skill-${key}`).text(skillValues[key].value);
-            html.find(`.skill[data-key="${key}"]`).find(`#cost-${key}`).text((skillValues[key].value + 1) * 3);
-
             if (skillValues[key].value === originalSkills[key]) {
               $(ev.currentTarget).hide();
             }
+
+            updateAdvancementUiState();
           }
         });
 
@@ -277,13 +288,17 @@ export class PlayerCharacterSheet extends foundry.appv1.sheets.ActorSheet {
           const data = JSON.parse(ev.originalEvent.dataTransfer.getData("text/plain"));
           if (data.type !== "Item") return;
           const item = await Item.implementation.fromDropData(data);
-          
-          if (item.type === "talent" && currentExp >= 8) {
+
+          if (item.type === "talent") {
+            if (currentExp < 8) {
+              ui.notifications.warn("Det krävs 8 EXP för att skaffa en talang.");
+              return;
+            }
+
             currentExp -= 8;
             const tempId = foundry.utils.randomID();
             newTalents.push({ ...item.toObject(), _id: tempId });
 
-            html.find("#advancement-exp").text(currentExp);
             html.find("#talent-list").append(`
               <div class="talent-row flex row align-center" data-temp-id="${tempId}" style="justify-content: space-between; align-items: center; background: rgba(0,0,0,0.03); padding: 4px 8px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.1);">
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -293,6 +308,8 @@ export class PlayerCharacterSheet extends foundry.appv1.sheets.ActorSheet {
                 <a class="item-control remove-temp-talent" data-temp-id="${tempId}" title="Radera" style="cursor: pointer;"><i class="fas fa-trash"></i></a>
               </div>
             `);
+
+            updateAdvancementUiState();
           }
         });
 
@@ -302,8 +319,8 @@ export class PlayerCharacterSheet extends foundry.appv1.sheets.ActorSheet {
           if (index !== -1) {
             newTalents.splice(index, 1);
             currentExp += 8;
-            html.find("#advancement-exp").text(currentExp);
             html.find(`[data-temp-id="${tempId}"]`).remove();
+            updateAdvancementUiState();
           }
         });
       }

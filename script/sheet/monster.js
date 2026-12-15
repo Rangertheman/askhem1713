@@ -183,51 +183,88 @@ export class AskhemMonsterSheet extends foundry.appv1.sheets.ActorSheet {
     optionsHtml += `</select>`;
 
     let content = `
-      <div class="heavy-border" style="padding: 12px; background: #fdfaf7; color: #412017;">
-        <div style="margin-bottom: 10px;">
+      <div class="heavy-border" style="padding: 12px; background: #fdfaf7; color: #412017; box-sizing: border-box; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;">
+        <div style="margin-bottom: 10px; flex-shrink: 0;">
           <label style="display: block; margin-bottom: 4px; font-family: Berolina, serif; font-size: 1.2em; font-weight: bold;">Välj attack:</label>
           ${optionsHtml}
         </div>
-        <div class="monster-attack-description" style="padding: 8px; background: #ffffff; border: 1px solid #846758; min-height: 60px; font-family: Lin, sans-serif; font-size: 1.1em; line-height: 1.4em;"></div>
+        <div class="monster-attack-description" style="padding: 10px; background: #ffffff; border: 1px solid #846758; border-radius: 4px; flex: 1 1 auto; min-height: 60px; overflow-y: auto; overflow-x: hidden; font-family: Lin, sans-serif; font-size: 1.1em; line-height: 1.4em; box-sizing: border-box;"></div>
       </div>`;
 
-    new Dialog({
-      title: `Monsterattack: ${this.actor.name}`,
-      content: content,
-      buttons: {
-        ok: {
-          icon: '<i class="fas fa-check"></i>',
-          label: "Utför attack",
-          callback: async (html) => {
-            const selected = Number(html.find("select[name='selectMonsterAttack']").val());
-            if (selected > 0) {
-              const tableResult = table.results.find(r => r.range[0] === selected);
-              return this._executeMonsterAttack(table, tableResult);
-            } else {
-              return this._executeMonsterAttack(table);
+    new Dialog(
+      {
+        title: `Monsterattack: ${this.actor.name}`,
+        content: content,
+        buttons: {
+          ok: {
+            icon: '<i class="fas fa-check"></i>',
+            label: "Utför attack",
+            callback: async (html) => {
+              const selected = Number(html.find("select[name='selectMonsterAttack']").val());
+              if (selected > 0) {
+                const tableResult = table.results.find(r => r.range[0] === selected);
+                return this._executeMonsterAttack(table, tableResult);
+              } else {
+                return this._executeMonsterAttack(table);
+              }
             }
+          },
+          cancel: {
+            label: "Avbryt"
           }
         },
-        cancel: {
-          label: "Avbryt"
+        default: "ok",
+        render: (html) => {
+          const appEl = html.closest(".app.window-app");
+          appEl.css({
+            "max-height": "85vh",
+            display: "flex",
+            "flex-direction": "column",
+          });
+          appEl.find(".window-content").css({
+            display: "flex",
+            "flex-direction": "column",
+            flex: "1 1 auto",
+            "min-height": 0,
+            "overflow-y": "hidden",
+          });
+          appEl.find(".dialog-content").css({
+            display: "flex",
+            "flex-direction": "column",
+            flex: "1 1 auto",
+            "min-height": 0,
+          });
+          appEl.find(".dialog-buttons").css({
+            "flex-shrink": 0,
+          });
+
+          const selectEl = html.find("select[name='selectMonsterAttack']");
+          const descEl = html.find(".monster-attack-description");
+          selectEl.on("change", async () => {
+            const val = Number(selectEl.val());
+            if (val === 0) {
+              descEl.html("<em>Slumpar fram en attack från tabellen.</em>");
+            } else {
+              const found = dialogData.attacks.find(a => a.index === val);
+              descEl.html(found ? found.description : "");
+              descEl.find(".askhem-atk-dialog-btn").prop("disabled", true).css({
+                opacity: "0.75",
+                cursor: "default",
+                "pointer-events": "none",
+              });
+            }
+          });
+          selectEl.trigger("change");
         }
       },
-      default: "ok",
-      render: (html) => {
-        const selectEl = html.find("select[name='selectMonsterAttack']");
-        const descEl = html.find(".monster-attack-description");
-        selectEl.on("change", async () => {
-          const val = Number(selectEl.val());
-          if (val === 0) {
-            descEl.html("<em>Slumpar fram en attack från tabellen.</em>");
-          } else {
-            const found = dialogData.attacks.find(a => a.index === val);
-            descEl.html(found ? found.description : "");
-          }
-        });
-        selectEl.trigger("change");
+      {
+        classes: ["dialog", "askhem", "askhem-monster-attack-dialog"],
+        width: 560,
+        height: "auto",
+        resizable: true,
       }
-    }).render(true);
+    ).render(true);
+
   }
 
   async _executeMonsterAttack(table, specificResult = null) {
