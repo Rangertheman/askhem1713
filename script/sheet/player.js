@@ -87,10 +87,14 @@ export class PlayerCharacterSheet extends foundry.appv1.sheets.ActorSheet {
     });
     context.system.skill = Object.fromEntries(sortedSkills);
 
-    context.noteHTML = await foundry.applications.ux.TextEditor.implementation.enrichHTML(context.system.note, {
-        secrets: this.actor.owner,
-        async: true,
-    });
+    const rawCustomNotes = Array.isArray(context.system.customNotes)
+      ? context.system.customNotes
+      : Object.values(context.system.customNotes || {});
+    context.customNotes = rawCustomNotes.map((entry, idx) => ({
+      id: entry?.id || `note-${idx}`,
+      title: entry?.title || "",
+      content: entry?.content || "",
+    }));
 
     this.computeSkills(context);
     this.computeItems(context);
@@ -108,6 +112,34 @@ export class PlayerCharacterSheet extends foundry.appv1.sheets.ActorSheet {
     html.find(".fav-togle").click((ev) => this.onToggleFavorite(ev));
     html.find(".roll-symptom").click((ev) => this._onRollSymptom(ev));
     html.find(".toggle-mitigation").click((ev) => this._onToggleMitigation(ev));
+      
+    const syncSheetHeight = () => {
+      if (this.rendered && this.options?.height === "auto") {
+        this.setPosition({ height: "auto" });
+      }
+    };
+
+    const autoResizeTextarea = (el, shouldSyncHeight = false) => {
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = `${Math.max(54, el.scrollHeight)}px`;
+      if (shouldSyncHeight) {
+        syncSheetHeight();
+      }
+    };
+
+    html.find(".add-custom-note").click((ev) => this._onAddCustomNote(ev));
+    html.find(".edit-custom-note-title").click((ev) => this._onEditCustomNoteTitle(ev));
+    html.find(".delete-custom-note").click((ev) => this._onDeleteCustomNote(ev));
+    html.find(".custom-note-content").each((_, el) => autoResizeTextarea(el, false));
+    html.find(".custom-note-content").on("input", (ev) => autoResizeTextarea(ev.currentTarget, true));
+    html.find(".custom-note-content").change((ev) => this._onCustomNoteChange(ev));
+    html.find(".sheet-tabs .item[data-tab='note']").click(() => {
+      setTimeout(() => {
+        html.find(".custom-note-content").each((_, el) => autoResizeTextarea(el, false));
+        syncSheetHeight();
+      }, 0);
+    });
     
     html.find(".talent-name").click((ev) => this.onUseTalent(ev));
     html.find(".open-advancement").click((ev) => this._onOpenAdvancement(ev));
@@ -130,6 +162,127 @@ export class PlayerCharacterSheet extends foundry.appv1.sheets.ActorSheet {
     html.find("input").focusin((ev) => this.onFocusIn(ev));
     
     html.find("input[name='system.damageValue']").change((ev) => this._onDamageChange(ev));
+  }
+
+  _getNormalizedCustomNotes() {
+    const raw = this.actor.system.customNotes;
+    const list = Array.isArray(raw) ? raw : Object.values(raw || {});
+    return foundry.utils.duplicate(list).map((entry, idx) => ({
+      id: entry?.id || foundry.utils.randomID(),
+      title: entry?.title || "",
+      content: entry?.content || "",
+    }));
+  }
+
+  async _promptCustomNoteTitle(dialogTitle, currentTitle = "") {
+    return new Promise((resolve) => {
+      new Dialog(
+        {
+          title: dialogTitle,
+          content: `
+            <div class="heavy-border" style="padding: 10px; background: #fdfaf7; color: #412017; font-family: Lin, sans-serif;">
+              <label style="display: block; margin-bottom: 6px; font-family: Berolina, serif; font-size: 1.15em; font-weight: bold;">Rubrik:</label>
+              <input type="text" name="noteTitle" value="${foundry.utils.escapeHTML(currentTitle)}" placeholder="T.ex. Viktiga personer" style="width: 100%; height: 32px; background: #ffffff; border: 1px solid #846758; border-radius: 4px; padding: 4px 8px; font-family: Berolina, serif; font-size: 1.1em; color: #412017; box-sizing: border-box;" />
+            </div>`,
+          buttons: {
+            ok: {
+              icon: '<i class="fas fa-check"></i>',
+              label: "Spara",
+              callback: (html) => {
+                const val = (html.find("input[name='noteTitle']").val() || "").trim();
+                resolve(val || null);
+              },
+            },
+            cancel: {
+              label: "Avbryt",
+              callback: () => resolve(null),
+            },
+          },
+          default: "ok",
+          render: (html) => {
+            const input = html.find("input[name='noteTitle']");
+            input.focus();
+            input.select();
+          },
+          close: () => resolve(null),
+        },
+        {
+          classes: ["dialog", "askhem"],
+          width: 380,
+        }
+      ).render(true);
+    });
+  }
+
+  async _onAddCustomNote(event) {
+    event.preventDefault();
+    if (!this.actor.isOwner) return;
+
+    const title = await this._promptCustomNoteTitle("Nytt anteckningsfält", "");
+    if (!title) return;
+
+    const notes = this._getNormalizedCustomNotes();
+    notes.push({
+      id: foundry.utils.randomID(),
+      title,
+      content: "",
+    });
+
+    await this.actor.update({ "system.customNotes": notes });
+  }
+
+  async _onEditCustomNoteTitle(event) {
+    event.preventDefault();
+    if (!this.actor.isOwner) return;
+
+    const block = $(event.currentTarget).closest(".custom-note-block");
+    const noteId = String(block.data("noteId") || "");
+    if (!noteId) return;
+
+    const notes = this._getNormalizedCustomNotes();
+    const target = notes.find((n) => String(n.id) === noteId);
+    if (!target) return;
+
+    const updatedTitle = await this._promptCustomNoteTitle("Ändra rubrik", target.title);
+    if (!updatedTitle) return;
+
+    target.title = updatedTitle;
+    await this.actor.update({ "system.customNotes": notes });
+  }
+
+  async _onCustomNoteChange(event) {
+    if (!this.actor.isOwner) return;
+    const block = $(event.currentTarget).closest(".custom-note-block");
+    const noteId = String(block.data("noteId") || "");
+    if (!noteId) return;
+
+    const content = block.find(".custom-note-content").val() ?? "";
+
+    const notes = this._getNormalizedCustomNotes();
+    const target = notes.find((n) => String(n.id) === noteId);
+    if (!target) return;
+
+    target.content = content;
+
+    await this.actor.update({ "system.customNotes": notes }, { render: false });
+  }
+
+  async _onDeleteCustomNote(event) {
+    event.preventDefault();
+    if (!this.actor.isOwner) return;
+
+    const block = $(event.currentTarget).closest(".custom-note-block");
+    const noteId = String(block.data("noteId") || "");
+    if (!noteId) return;
+
+    const confirmed = await Dialog.confirm({
+      title: "Radera anteckningsfält",
+      content: "<p>Är du säker på att du vill ta bort detta anteckningsfält?</p>",
+    });
+    if (!confirmed) return;
+
+    const notes = this._getNormalizedCustomNotes().filter((n) => String(n.id) !== noteId);
+    await this.actor.update({ "system.customNotes": notes });
   }
 
   async _onOpenAdvancement(event) {
@@ -622,7 +775,9 @@ async _onRollSymptom(event) {
   }
 
   rollAttribute(attributeName) {
-    const attribute = this.actor.system.attribute[attributeName];
+    const attribute = this.actor.system.attribute?.[attributeName];
+    if (!attribute) return;
+
     const misery = this.actor.itemTypes.misery[0];
     const modifier = (misery && misery.system.attribute === attributeName) ? misery.system.symptom : 0;
     
@@ -640,8 +795,9 @@ async _onRollSymptom(event) {
   }
 
   rollSkill(skillName) {
-    const skill = this.actor.system.skill[skillName];
-    const attribute = this.actor.system.attribute[skill.attribute];
+    const skill = this.actor.system.skill?.[skillName];
+    const attribute = skill ? this.actor.system.attribute?.[skill.attribute] : null;
+    if (!skill || !attribute) return;
     
     const misery = this.actor.itemTypes.misery[0];
     const miseryModifier = (misery && misery.system.attribute === skill.attribute) ? (misery.system.symptom || 0) : 0;
@@ -782,12 +938,14 @@ async _onRollSymptom(event) {
   onItemUpdate(event) {
     const div = $(event.currentTarget).closest(".talent-row, .weapon-row, .armor-row, .gear-row, .critical-injury-row, .magic-row");
     const item = this.actor.items.get(div.data("itemId"));
+    if (!item || !item.sheet) return;
     item.sheet.render(true);
   }
 
   async onItemDelete(event) {
     const div = $(event.currentTarget).closest(".talent-row, .weapon-row, .armor-row, .gear-row, .critical-injury-row, .magic-row");
-    let item = this.actor.items.get(div.data("itemId"));
+    const item = this.actor.items.get(div.data("itemId"));
+    if (!item) return;
     
     const confirmed = await Dialog.confirm({
       title: "Radera föremål",
@@ -805,20 +963,24 @@ async _onRollSymptom(event) {
   onArmorRoll(event) {
     const div = $(event.currentTarget).parents(".armor");
     const item = this.actor.items.get(div.data("itemId"));
+    if (!item) return;
     prepareRollNewDialog(this, item.name, [{ name: item.name, value: item.system.protection }]);
   }
 
   onWeaponRoll(event) {
     const div = $(event.currentTarget).parents(".weapon");
     const item = this.actor.items.get(div.data("itemId"));
+    if (!item) return;
     this.rollWeapon(item.id);
   }
   
   rollWeapon(itemId) {
     const item = this.actor.items.get(itemId);
+    if (!item) return;
     const skillKey = item.system.skill;
-    const skill = this.actor.system.skill[skillKey];
-    const attribute = this.actor.system.attribute[skill.attribute];
+    const skill = this.actor.system.skill?.[skillKey];
+    const attribute = skill ? this.actor.system.attribute?.[skill.attribute] : null;
+    if (!skill || !attribute) return;
     
     let info = [
       { name: game.i18n.localize(attribute.label), value: attribute.value },
