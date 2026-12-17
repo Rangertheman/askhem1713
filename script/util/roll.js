@@ -999,11 +999,28 @@ async function promptPlayerForDefense({
   isRanged,
   canParry,
 }) {
+  const ownerLevel = CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
   const owningPlayer = game.users.find(
-    (u) => !u.isGM && u.active && defender.testUserPermission(u, "OWNER")
+    (u) =>
+      !u.isGM &&
+      u.active &&
+      (defender.ownership?.[u.id] === ownerLevel ||
+        defender.testUserPermission(u, "OWNER"))
   );
 
   if (!owningPlayer) {
+    const hasInactiveOwner = game.users.some(
+      (u) =>
+        !u.isGM &&
+        !u.active &&
+        (defender.ownership?.[u.id] === ownerLevel ||
+          defender.testUserPermission(u, "OWNER"))
+    );
+    if (hasInactiveOwner && game.user.isGM) {
+      ui.notifications.warn(
+        `Ägaren till ${defender.name} är inte aktiv – försvarsdialogen visas för spelledaren.`
+      );
+    }
     return openDefenseReactionDialog({
       defender,
       remainingSuccesses,
@@ -1208,7 +1225,7 @@ async function applyCombatDamageWithGmPrivilege(payload) {
     return false;
   }
 
-  if (game.user.isGM || defender.isOwner) {
+  if (game.user.isGM) {
     await executeCombatDamageAsGm(payload);
     return true;
   }
@@ -1247,9 +1264,10 @@ export async function handleApplyCombatDamage(button) {
 
   markDamageButtonApplied(button);
 
-  if (message && (game.user.isGM || message.isAuthor)) {
+  if (message && game.user.isGM) {
     await message.setFlag("askhem1713", "damageApplied", true);
-  } else if (message) {
+  }
+  if (message) {
     game.socket.emit("system.askhem1713", {
       type: "markDamageButtonApplied",
       messageId: message.id,
@@ -1257,6 +1275,7 @@ export async function handleApplyCombatDamage(button) {
   }
 
   const handled = await applyCombatDamageWithGmPrivilege(payload);
+
   if (!handled) {
     if (message && (game.user.isGM || message.isAuthor)) {
       await message.unsetFlag("askhem1713", "damageApplied");

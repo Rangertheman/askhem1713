@@ -1,15 +1,15 @@
-2026/12/06-21:16:04.750 c1a8 Recovering log #533
-2026/12/06-21:16:04.752 c1a8 Delete type=0 #533
-2026/12/06-21:16:04.753 c1a8 Delete type=3 #531
-2026/12/06-21:16:24.309 a598 Level-0 table #538: started
-2026/12/06-21:16:24.312 a598 Level-0 table #538: 48829 bytes OK
-2026/12/06-21:16:24.314 a598 Delete type=0 #536
-2026/12/06-21:16:24.321 a598 Manual compaction at level-0 from '!adventures!RAUmqiT1TqS3P8fR' @ 72057594037927935 : 1 .. '!adventures!RAUmqiT1TqS3P8fR' @ 0 : 0; will stop at (end)
-2026/12/06-21:16:24.321 a598 Manual compaction at level-1 from '!adventures!RAUmqiT1TqS3P8fR' @ 72057594037927935 : 1 .. '!adventures!RAUmqiT1TqS3P8fR' @ 0 : 0; will stop at '!adventures!RAUmqiT1TqS3P8fR' @ 46 : 1
-2026/12/06-21:16:24.321 a598 Compacting 1@1 + 1@2 files
-2026/12/06-21:16:24.325 a598 Generated table #539@1: 1 keys, 48829 bytes
-2026/12/06-21:16:24.325 a598 Compacted 1@1 + 1@2 files => 48829 bytes
-2026/12/06-21:16:24.326 a598 compacted to: files[ 0 0 1 0 0 0 0 ]
-2026/12/06-21:16:24.326 a598 Delete type=2 #530
-2026/12/06-21:16:24.326 a598 Delete type=2 #538
-2026/12/06-21:16:24.331 a598 Manual compaction at level-1 from '!adventures!RAUmqiT1TqS3P8fR' @ 46 : 1 .. '!adventures!RAUmqiT1TqS3P8fR' @ 0 : 0; will stop at (end)
+2026/12/17-18:47:22.558 981c Recovering log #600
+2026/12/17-18:47:22.560 981c Delete type=0 #600
+2026/12/17-18:47:22.560 981c Delete type=3 #598
+2026/12/17-19:23:45.565 6eb4 Level-0 table #605: started
+2026/12/17-19:23:45.572 6eb4 Level-0 table #605: 99796 bytes OK
+2026/12/17-19:23:45.573 6eb4 Delete type=0 #603
+2026/12/17-19:23:45.573 6eb4 Manual compaction at level-0 from '!adventures!RAUmqiT1TqS3P8fR' @ 72057594037927935 : 1 .. '!adventures!RAUmqiT1TqS3P8fR' @ 0 : 0; will stop at (end)
+2026/12/17-19:23:45.573 6eb4 Manual compaction at level-1 from '!adventures!RAUmqiT1TqS3P8fR' @ 72057594037927935 : 1 .. '!adventures!RAUmqiT1TqS3P8fR' @ 0 : 0; will stop at '!adventures!RAUmqiT1TqS3P8fR' @ 47 : 1
+2026/12/17-19:23:45.573 6eb4 Compacting 1@1 + 1@2 files
+2026/12/17-19:23:45.581 6eb4 Generated table #606@1: 1 keys, 49987 bytes
+2026/12/17-19:23:45.581 6eb4 Compacted 1@1 + 1@2 files => 49987 bytes
+2026/12/17-19:23:45.582 6eb4 compacted to: files[ 0 0 1 0 0 0 0 ]
+2026/12/17-19:23:45.582 6eb4 Delete type=2 #539
+2026/12/17-19:23:45.583 6eb4 Delete type=2 #605
+2026/12/17-19:23:45.594 6eb4 Manual compaction at level-1 from '!adventures!RAUmqiT1TqS3P8fR' @ 47 : 1 .. '!adventures!RAUmqiT1TqS3P8fR' @ 0 : 0; will stop at (end)

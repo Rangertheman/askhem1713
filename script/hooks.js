@@ -29,6 +29,16 @@ Hooks.once('yzeCombatReady', async (yzec) => {
 
 Hooks.on("renderChatMessageHTML", (app, html, data) => {
   ChatMessageAskhem.activateListeners(html);
+  const message = app?.document ?? game.messages.get(app?.id);
+  if (message?.getFlag?.("askhem1713", "damageApplied")) {
+    const container = html instanceof HTMLElement ? html : (html?.[0] ?? html);
+    container?.querySelectorAll?.(".askhem-apply-damage-btn")?.forEach((btn) => {
+      btn.disabled = true;
+      btn.style.opacity = "0.55";
+      btn.style.cursor = "default";
+      btn.textContent = "Skada applicerad";
+    });
+  }
 });
 
 Hooks.once("init", async () => {
@@ -197,6 +207,38 @@ Hooks.once("ready", async function () {
           }
         }).render(true);
       }
+    } else if (data.type === "requestDefenseChoice") {
+      if (data.targetUserId && data.targetUserId !== game.user.id) return;
+      const defender = game.actors.get(data.defenderId);
+      if (!defender) return;
+
+      const { openDefenseReactionDialog } = await import("./util/roll.js");
+      const choice = await openDefenseReactionDialog({
+        defender,
+        remainingSuccesses: data.remainingSuccesses,
+        baseDamage: data.baseDamage,
+        isRanged: Boolean(data.isRanged),
+        canParry: Boolean(data.canParry),
+      });
+
+      game.socket.emit("system.askhem1713", {
+        type: "defenseChoiceResponse",
+        requestId: data.requestId,
+        choice,
+      });
+    } else if (data.type === "defenseChoiceResponse") {
+      if (!game.user.isGM) return;
+      const { resolveDefenseChoice } = await import("./util/roll.js");
+      resolveDefenseChoice(data.requestId, data.choice);
+    } else if (data.type === "markDamageButtonApplied") {
+      const msg = game.messages.get(data.messageId);
+      if (msg && game.user.isGM && !msg.getFlag("askhem1713", "damageApplied")) {
+        await msg.setFlag("askhem1713", "damageApplied", true);
+      }
+      const { markDamageButtonApplied } = await import("./util/roll.js");
+      const msgEl = document.querySelector(`.message[data-message-id="${data.messageId}"], .chat-message[data-message-id="${data.messageId}"]`);
+      const btn = msgEl?.querySelector(".askhem-apply-damage-btn");
+      if (btn) markDamageButtonApplied(btn);
     } else if (data.type === "applyCombatDamage") {
       if (!game.user.isGM) return;
       const activeGms = game.users
@@ -207,6 +249,7 @@ Hooks.once("ready", async function () {
       const { executeCombatDamageAsGm } = await import("./util/roll.js");
       await executeCombatDamageAsGm(data.payload || {});
     }
+
   });
 
   if (typeof SimpleCalendar !== "undefined" && SimpleCalendar.Hooks?.DateTimeChange) {
